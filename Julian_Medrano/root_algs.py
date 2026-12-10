@@ -1,7 +1,10 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import matplotlib.animation as animation
 from matplotlib.animation import FuncAnimation
 import time
+%matplotlib tk
+
 
 # These are the root finding algorithms I decided to implement. Starting with Iterative algorithms (Newt, Sec) to Bisecting algorithms (Brack, False, Illinois) to a mix as seen in Deckers.
 # Info on the methods for each class can be found on README
