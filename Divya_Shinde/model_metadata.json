@@ -1,0 +1,16 @@
+{
+    "feature_names":[
+        "win_pct_difference",
+        "points_rate_difference",
+        "goal_difference",
+        "scoring_difference",
+        "conceding_difference",
+        "experience_difference",
+        "home_advantage"
+    ],
+    "half_life_days":730,
+    "latest_match_date":"2026-01-20",
+    "number_of_matches":1973,
+    "number_of_teams":136,
+    "model_type":"Scikit-learn Logistic Regression"
+}
