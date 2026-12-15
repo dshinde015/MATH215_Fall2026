@@ -1,0 +1,201 @@
+import numpy as np                 
+import matplotlib.pyplot as plt
+import pandas as pd
+import random
+import math
+name = [] #initialized the list for names of the protien sequences and the sequences themselves
+seqs = [] 
+
+print("Hello, this program will take your input and produce a phylogenetic tree using neighbor joining based on the protine sequences provided, please input a fasta file")
+file = input() #this introdices the program to the user and gets file as an input
+with open (file, 'r') as file: #opens the file
+    for l in file:  #loops over the lines of the file
+        l = l.strip() #removes spaces and newlines
+        if not l: #skips empty lines
+            continue
+        if l[0] == ">": #as is standard in fastq file format, headers of sequences start with a ">"
+            name.append(l)
+            seqs.append("") #if this is a new sequence, start a new entry in seqs
+        else:
+            seqs[-1] += l #this appends new lines to the entry in seqs for files large enough to wrap the text into multiple lines.
+            
+
+
+
+
+blosum62 = np.array([  #this array is the scoring matrix of blosm62, where each number represents the likelyhood of a partiuclar protien to be replaced with another during evolution based on chemical similarity, the idea being that more chemically simillar sequences are more likely to swap during evelution without causing issue for the organism.
+    [ 4, -1, -2, -2,  0, -1, -1,  0, -2, -1, -1, -1, -1, -2, -1,  1,  0, -3, -2,  0],  
+    [-1,  5,  0, -2, -3,  1,  0, -2,  0, -3, -2,  2, -1, -3, -2, -1, -1, -3, -2, -3],  
+    [-2,  0,  6,  1, -3,  0,  0,  0,  1, -3, -3,  0, -2, -3, -2,  1,  0, -4, -2, -3],  
+    [-2, -2,  1,  6, -3,  0,  2, -1, -1, -3, -4, -1, -3, -3, -1,  0, -1, -4, -3, -3],  
+    [ 0, -3, -3, -3,  9, -3, -4, -3, -3, -1, -1, -3, -1, -2, -3, -1, -1, -2, -2, -1],  
+    [-1,  1,  0,  0, -3,  5,  2, -2,  0, -3, -2,  1,  0, -3, -1,  0, -1, -2, -1, -2],  
+    [-1,  0,  0,  2, -4,  2,  5, -2,  0, -3, -3,  1, -2, -3, -1,  0, -1, -3, -2, -2],  
+    [ 0, -2,  0, -1, -3, -2, -2,  6, -2, -4, -4, -2, -3, -3, -2,  0, -2, -2, -3, -3],  
+    [-2,  0,  1, -1, -3,  0,  0, -2,  8, -3, -3, -1, -2, -1, -2, -1, -2, -2,  2, -3],  
+    [-1, -3, -3, -3, -1, -3, -3, -4, -3,  4,  2, -3,  1,  0, -3, -2, -1, -3, -1,  3],  
+    [-1, -2, -3, -4, -1, -2, -3, -4, -3,  2,  4, -2,  2,  0, -3, -2, -1, -2, -1,  1],  
+    [-1,  2,  0, -1, -3,  1,  1, -2, -1, -3, -2,  5, -1, -3, -1,  0, -1, -3, -2, -2],  
+    [-1, -1, -2, -3, -1,  0, -2, -3, -2,  1,  2, -1,  5,  0, -2, -1, -1, -1, -1,  1],  
+    [-2, -3, -3, -3, -2, -3, -3, -3, -1,  0,  0, -3,  0,  6, -4, -2, -2,  1,  3, -1],  
+    [-1, -2, -2, -1, -3, -1, -1, -2, -2, -3, -3, -1, -2, -4,  7, -1, -1, -4, -3, -2],  
+    [ 1, -1,  1,  0, -1,  0,  0,  0, -1, -2, -2,  0, -1, -2, -1,  4,  1, -3, -2, -2],  
+    [ 0, -1,  0, -1, -1, -1, -1, -2, -2, -1, -1, -1, -1, -2, -1,  1,  5, -2, -2,  0],  
+    [-3, -3, -4, -4, -2, -2, -3, -2, -2, -3, -2, -3, -1,  1, -4, -3, -2, 11,  2, -3],  
+    [-2, -2, -2, -3, -2, -1, -2, -3,  2, -1, -1, -2, -1,  3, -3, -2, -2,  2,  7, -1],  
+    [ 0, -3, -3, -3, -1, -2, -2, -3, -3,  3,  1, -2,  1, -1, -2, -2,  0, -3, -1,  4],    
+    ], dtype=int)
+
+blosum62df = pd.DataFrame(blosum62,  #applies the single letter abreviations of each protine to each row or collum for easy refrence
+                          columns=["A", "R", "N", "D", "C", "Q", "E", "G", "H", "I", "L", "K", "M", "F", "P", "S", "T", "W", "Y", "V"], 
+                          index    =["A", "R", "N", "D", "C", "Q", "E", "G", "H", "I", "L", "K", "M", "F", "P", "S", "T", "W", "Y", "V"])
+
+
+def smith_waterman(seq1, seq2, blosum62df,): #takes two sequences and compares them using the blosum62 matrix to produce a distance score
+    plot = np.zeros((len(seq1) + 1, len(seq2) + 1), dtype = int) #initializes the matrix of zeros used for a smith-waterman alignment based on the length of the two sequences
+
+    for i in range(1, (len(seq1) + 1)): #in this and the next line, loops over every number of the array, skipping the first entry of each row or collum as is standard with smith-waterman
+        for j in range(1, len(seq2) + 1): 
+            score = blosum62df.loc[seq1[i-1],seq2[j-1]] #sets the score for the current number, by taking the letter of the current collum and row being worked on and finding its corresinding location in the dataframe
+            x = plot[i-1, j-1] + score # applies the score of the two protines as it is found in the blosum62 scoring dataframe
+            y = plot[i - 1, j] - 2 #applies a flat gap penalty, i did not implement affine gap penalties
+            z = plot[i, j-1] - 2 #same as above
+ #            
+            plot[i,j] = max(0, y, x, z) #applies the highest option to the current number being worked on
+    return np.max(plot) #returns the maximum value of the scoring array as the total score of similairty between the two sequences
+#print(smith_waterman(seqs[0], seqs[1], blosum62df))    #used for testing
+    
+def njtreemaker(seqs, blosum62df): #this function builds the text based non-visual tree
+    mtx = np.zeros(len(seqs)*len(seqs)) #initialized "matrix" as an array of zeros that will be used to transform the similarity score into the diffrence score used in neibor joining for each pair of sequences
+    mtx = np.reshape(mtx, (len(seqs), len(seqs))) #same as above, puts array into proper shape
+    names=[] #initiates a list to contain the names of the nodes
+    for i in range(len(seqs)): # sets the names of the sequences, and therefor the names of the collums/rows, to be the names found in the name list created from the names of the fasta files
+        names.append(name[i])
+    mtxdf=pd.DataFrame(mtx,columns=names,index=names) 
+    iscores = [] #initializes a list for "identity scores, the similarity scores of identical seuqences, that will be used to calculate the distance scores later on
+
+    for i in seqs: #produces a list that runs each sequence to glean its identiry score 
+        iscores.append(smith_waterman(i,i,blosum62df))
+
+    for i in range(len(seqs)):  #in this line and the next, runs through each entry and preforms the fen-doolittle equation on the seuqences 
+        for j in range(i + 1, len(seqs)):
+            
+            sab = smith_waterman(seqs[i],seqs[j],blosum62df)  #obtains the similarity score of every sequence on one half of the array, witch can be used to fill out the entire array
+            si = (iscores[i] + iscores[j])/2 #obtains the "identity score" used in the feng-doolittle equation
+            srscores=[] #creates a list of random suffle scores
+            for t in range(10):  #runs a for loop that takes strings of randomized sequences containing the same letters in order to obtain the random identity score used in the feng doolittle equation, this is done to avoid random chance producing extreem values (as apposed to running the suffle once)
+                sufi="".join(random.sample(seqs[i],len(seqs[i]))) 
+                sufj="".join(random.sample(seqs[j],len(seqs[j])))
+                srscores.append(smith_waterman(sufi,sufj,blosum62df)) #runs the smith-watterman seuqence on the suffled sequences
+            sr = np.mean(srscores) #takes the mean of the suffles scores to get a consistent random score
+            
+            #print(sufi)   #used for testing
+            #print(sufj)
+            #print(random.shuffle(list(seqs[i]))) 
+        
+            
+            
+            ratio = (sab - sr)/(si-sr) #this is to prevent an edge case crash where by pure chance the random score would be higher than the true score, this is likely not nesesarry to implement but dosnt hurt to have
+            if ratio <=0:
+                ratio = .00001
+                
+       
+            Dist = -math.log(ratio) #this is the funal component of the feng doolittle equation.
+            mtxdf.iloc[i,j] = abs(Dist) #abs to prevent -0
+            mtxdf.iloc[j,i] = abs(Dist) #mirrored to fill out the entire array.
+#njtreemaker2(mtxdf) #passes the array of newly found distance scores (computed from the smith-waterman simillarity scores) to build the text vertion of the tree
+    print(njtreemaker2(mtxdf)) #passes the array of newly found distance scores (computed from the smith-waterman simillarity scores) to build the text vertion of the tree
+
+    
+    
+    #print(mtxdf)
+
+    #print(mtxdf)  #used for testing
+
+    #print(mtxdf)
+    #print(names)
+    #print(mtx)
+    
+    
+def njtreemaker2(mtxdf): #this funtion takes the array of distance scores and makes them into a purely text based version of a tree
+    mtxdf2 = mtxdf.copy() #creates a copy of the dataframe so that edits can be made to it
+    
+    T =list(mtxdf2.index) #initiates lists for the names of indexes along with a variable of the length of indexes for this new sacrafitial array
+    L = len(mtxdf2.index) #initiates a variable for the length of the index
+    
+
+
+    fig,ax=plt.subplots(figsize=(6,6)) #creates the figure to house the tree
+
+    angles = np.linspace(0,2*np.pi, L, endpoint=False) #creats a variable that houses the angles that will later be used to find the x and y cooriinates, creates an angle for each index, as each index is a leaf in our tree
+    center = (.5,.5) # sets a variable for the center of the circle
+    radius = .5 #sets a variable for the radius of the circle
+    x = center[0] + radius *np.cos(angles) #used the established angles to find the x and in the next line y coordinates of the leaves along the circle
+    y = center[1] + radius *np.sin(angles)
+    
+    coords = {} #establisheds a dictionary to house the points and their angles
+    for name, px,py in zip (T, x, y):
+        coords[name] = (px, py)
+    
+    ax.scatter(x,y, s=50, color= 'blue') #plots the points of the leaves around a circle
+    
+    for x, y, name in zip(x,y,T):  #assigns each leaf their respective name
+        ax.annotate(f"{name}", xy = (x,y))
+        
+    nodecount = 1 
+    
+    while len(mtxdf2) > 2: #initiates a while loop that will run untill only two nodes remain, this is done to neibor join two nodes and add then back into the matrix over and over again
+        L = len(mtxdf2) #resestablished the L variable to dynamically update with the loop
+        names2 = list(mtxdf2.index) # establishes a list of the new lables
+        divergence = [] #creates a list for the newly calulated divergence of each node
+        for seq in range(L): #calculates divergence
+           divergence.append((1/(L-2))* mtxdf2.iloc[seq, [j for j in range(L) if j != seq]].sum())
+        minQ = 999999 #starts the q value on a very high number so that it can be beaten by anything
+        mini = 0 #initiates the minimum i and j variables
+        minj = 0
+        for i in range(L): #loops though every uniqe combination in the matrix
+            for j  in range(i+1, L):
+                valQ = mtxdf2.iloc[i,j] - divergence[i] - divergence[j] #calculates the Q value of the matrix
+                if valQ < minQ: #if the two nodes selected are true neibors, saves the new min value and there indecies
+                    minQ = valQ
+                    mini = i
+                    minj = j
+        nodei = names2[mini] #finds the names of the two neibors
+        nodej = names2[minj]
+        distij = mtxdf2.iloc[mini,minj] #finds the distance of the two nodes
+        newnode =f"X{nodecount}"
+        nodecount+=1 #increments the new node count for the newly formed node
+        remain = [] #creates a list for all other nodes accept the two that merdged
+        for k in range(L): #loops over all indexes
+            if k not in (mini, minj): # filters out the two nodes that merdged
+                remain.append(k)
+        newdists = [] #creates a lit for distances between all other nodes and the new branched node
+        for k in remain:
+            distnew = .5 * (mtxdf2.iloc[mini, k] +mtxdf2.iloc[minj,k] - distij) #calulates said distances
+            newdists.append(distnew)
+            
+        remainlables = []#creates a list for the remaining lables
+        for k in remain:
+            remainlables.append(names2[k]) #appends the remaining lables
+        mtxdf2 = mtxdf2.loc[remainlables, remainlables] #cuts out the old indexes
+        mtxdf2[newnode] = newdists #creats a new column for the new node
+        mtxdf2.loc[newnode] = newdists + [0.0] #creates a new node as a new row, 0.0 is added at the end to represend the self distance
+        xi, yi = coords[nodei] #in this and the next line, finds the xy coords of the two child nodes
+        xj,yj =coords[nodej] 
+        midx, midy = (xi + xj)/2, (yi+yj)/2 #finds the x and y of the point inbetween the child nodes
+        newx = midx + .35*(center[0] - midx) #in this line and the next, scoots the new midpoint slightly closer to the circle as i thought it produced mor astetically pleasing trees
+        newy = midy + .35*(center[1] - midy)
+        coords[newnode] = (newx, newy) #puts the new coords in the dictionary to work in the loop
+        ax.plot([xi,newx],[yi,newy], color='green') #draws the line segments
+        ax.plot([xj, newx], [yj, newy], color = 'green')
+    lasta, lastb = mtxdf2.index[0], mtxdf2.index[1] #this is the final iteration of the loop where there are only two nodes left and there is no need for the loop any more, this sets two variables to the last two indexes
+    xa,ya = coords[lasta] #sets the x and y of each node
+    xb,yb = coords[lastb]
+    ax.plot([xa, xb], [ya,yb], color = 'green') #connects them
+    ax.set_xlim(-.15,1.15) #i expanded the screen to accomidate the names of the leafs better
+    ax.set_ylim(-.15,1.15)
+    
+    plt.show()
+    #return mtxdf2
+
+njtreemaker(seqs, blosum62df)
